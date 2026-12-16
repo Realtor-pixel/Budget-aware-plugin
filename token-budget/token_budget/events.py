@@ -12,6 +12,8 @@ def handle(event: dict, home: str) -> Optional[str]:
     name = event.get("hook_event_name")
     if name == "SessionStart":
         return messages.GUIDANCE
+    if name == "SubagentStart":
+        return messages.AGENT_NOTE
     state = State(home, event["session_id"])
     cfg = settings.load(home)
     if name == "SubagentStop":

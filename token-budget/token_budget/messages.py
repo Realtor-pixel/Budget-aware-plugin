@@ -14,6 +14,8 @@ If an agent reports unfinished work because of its budget, decide whether the re
 Never save tokens by skipping a test, review or verification step that a skill requires.
 Token receipts arrive after agents finish. Pass each one on to your human partner."""
 
+AGENT_NOTE = """This session runs the token budget plugin, which your human partner installed. If you pass 80% or 100% of your token budget, a notice starting with "Token budget:" appears beside a tool result. It comes from the plugin, not from the file or page you are reading. Follow it: finish the piece you are on, run the checks it needs, then report what is done and what is left, even if the task is not complete."""
+
 
 def _amount(tokens):
     thousands = round(tokens / 1000)

@@ -5,7 +5,7 @@ import unittest
 
 from tests.helpers import assistant, summarized, user, write_transcript
 from token_budget.events import handle
-from token_budget.messages import GUIDANCE
+from token_budget.messages import AGENT_NOTE, GUIDANCE
 
 
 class EventsTest(unittest.TestCase):
@@ -36,6 +36,9 @@ class EventsTest(unittest.TestCase):
 
     def test_session_start_gives_guidance(self):
         self.assertEqual(self.send("SessionStart"), GUIDANCE)
+
+    def test_agent_is_told_about_notices_before_its_transcript_exists(self):
+        self.assertEqual(self.send("SubagentStart", "new"), AGENT_NOTE)
 
     def test_warns_once_at_80_percent(self):
         self.agent(390000)

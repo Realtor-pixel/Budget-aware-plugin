@@ -1,6 +1,6 @@
 import unittest
 
-from token_budget.messages import GUIDANCE, alert, receipt, receipts, warning
+from token_budget.messages import AGENT_NOTE, GUIDANCE, alert, receipt, receipts, warning
 from token_budget.usage import AgentUsage
 
 
@@ -35,6 +35,11 @@ class MessagesTest(unittest.TestCase):
     def test_receipts_and_alert(self):
         self.assertTrue(receipts(["one", "two"]).endswith("human partner:\none\ntwo"))
         self.assertIn("now about 210K tokens", alert(210000))
+
+    def test_agent_note_names_the_notice_the_warning_uses(self):
+        self.assertIn('"Token budget:"', AGENT_NOTE)
+        for used in (410000, 600000):
+            self.assertTrue(warning(used, "small", 500000).startswith("Token budget:"))
 
     def test_guidance_is_short(self):
         self.assertLess(len(GUIDANCE.split()), 200)

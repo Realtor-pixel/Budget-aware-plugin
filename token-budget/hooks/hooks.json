@@ -44,6 +44,17 @@
           }
         ]
       }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/bin/python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/hook.py\"",
+            "timeout": 10
+          }
+        ]
+      }
     ]
   }
 }
