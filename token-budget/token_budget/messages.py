@@ -1,0 +1,65 @@
+"""Everything the plugin says."""
+from typing import List
+
+from token_budget.usage import AgentUsage
+
+KEEP_CHECKS = "Do not skip a required test, review or verification step."
+
+GUIDANCE = """Token budget plugin. When you start an agent:
+- Make the first line of its prompt "Budget: small", "Budget: medium" or "Budget: large".
+- Small is for looking something up or a mechanical edit. Medium is for one normal task or a focused review. Large is for broad research, a hard build or a final review.
+- Set its model. Use a cheaper model for small, mechanical work. Keep the strongest model for design work and final reviews.
+- Give it one narrow task, and name the files it needs.
+If an agent reports unfinished work because of its budget, decide whether the rest is worth another agent, and tell your human partner if you leave it out.
+Never save tokens by skipping a test, review or verification step that a skill requires.
+Token receipts arrive after agents finish. Pass each one on to your human partner."""
+
+
+def _amount(tokens):
+    thousands = round(tokens / 1000)
+    if thousands < 1000:
+        return "%dK" % thousands
+    return ("%.1f" % (tokens / 1000000)).replace(".0", "") + "M"
+
+
+def _model(model_id):
+    parts = model_id.split("-")
+    return parts[1].capitalize() if len(parts) > 1 else "unknown model"
+
+
+def receipt(label: str, usage: AgentUsage, name: str, limit: int, chosen: bool) -> str:
+    over = usage.total > limit
+    if chosen:
+        budget = "%s%s budget %s" % ("over " if over else "", name, _amount(limit))
+    elif over:
+        budget = "no budget chosen, over %s %s" % (name, _amount(limit))
+    else:
+        budget = "no budget chosen, %s %s applied" % (name, _amount(limit))
+    reread = round(100 * usage.reread / usage.total) if usage.total else 0
+    return " · ".join([
+        label, _model(usage.model),
+        "%d step%s" % (usage.steps, "" if usage.steps == 1 else "s"),
+        "%s tokens (%d%% re-read)" % (_amount(usage.total), reread),
+        budget])
+
+
+def receipts(lines: List[str]) -> str:
+    return ("Token receipts. Include each line as it is in your next message to your "
+            "human partner:\n" + "\n".join(lines))
+
+
+def warning(used: int, name: str, limit: int) -> str:
+    if used < limit:
+        return ("Token budget: you have used %s of your %s budget of %s. Finish the piece you "
+                "are on, run the checks that piece needs, then report what is done and what is "
+                "left. %s" % (_amount(used), name, _amount(limit), KEEP_CHECKS))
+    return ("Token budget: you have used %s, past your %s budget of %s. Bring the current piece "
+            "to a checked stopping point now, then report what is done and what is left. %s"
+            % (_amount(used), name, _amount(limit), KEEP_CHECKS))
+
+
+def alert(size: int) -> str:
+    return ("This conversation is now about %s tokens, and every step re-reads all of it. At the "
+            "next natural stopping point, suggest that your human partner summarizes it with "
+            "/compact or starts a fresh conversation, and say in one line what would carry over. "
+            "Do not interrupt the current piece of work." % _amount(size))
