@@ -41,6 +41,10 @@ class MessagesTest(unittest.TestCase):
         for used in (410000, 600000):
             self.assertTrue(warning(used, "small", 500000).startswith("Token budget:"))
 
+    def test_guidance_does_not_move_ordinary_work_to_a_stronger_model(self):
+        self.assertIn("Never pick a stronger model than your own", GUIDANCE)
+        self.assertIn("final review of a whole change", GUIDANCE)
+
     def test_guidance_is_short(self):
         self.assertLess(len(GUIDANCE.split()), 200)
 

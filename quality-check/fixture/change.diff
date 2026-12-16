@@ -1,0 +1,41 @@
+diff --git a/noteshelf/__main__.py b/noteshelf/__main__.py
+index 5adf885..95ee22e 100644
+--- a/noteshelf/__main__.py
++++ b/noteshelf/__main__.py
+@@ -9,14 +9,15 @@ def main(argv=None):
+     add = commands.add_parser("add")
+     add.add_argument("text")
+     add.add_argument("--tag", action="append", default=[])
+-    commands.add_parser("list")
++    listing = commands.add_parser("list")
++    listing.add_argument("--page", type=int, choices=range(1, 1000), metavar="N", default=1)
+     args = parser.parse_args(argv)
+ 
+     path = settings.notes_path()
+     if args.command == "add":
+         print(report.line(store.add(path, args.text, args.tag)))
+     else:
+-        for text in report.lines(store.load(path), settings.page_size()):
++        for text in report.lines(store.load(path), settings.page_size(), args.page):
+             print(text)
+ 
+ 
+diff --git a/noteshelf/report.py b/noteshelf/report.py
+index 91e1920..f092653 100644
+--- a/noteshelf/report.py
++++ b/noteshelf/report.py
+@@ -6,9 +6,11 @@ def line(note):
+     return ("%d. %s %s" % (note["id"], note["text"], tags)).rstrip()
+ 
+ 
+-def lines(notes, limit):
+-    shown = [line(n) for n in notes[:limit]]
+-    hidden = len(notes) - len(shown)
++def lines(notes, limit, page=1):
++    """Pages are numbered from 1."""
++    start = page * limit
++    shown = [line(n) for n in notes[start:start + limit]]
++    hidden = max(0, len(notes) - start - len(shown))
+     if hidden:
+         shown.append("(%d more)" % hidden)
+     return shown
