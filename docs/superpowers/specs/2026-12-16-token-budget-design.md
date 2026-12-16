@@ -1,6 +1,6 @@
 # Token budget: a companion plugin for Superpowers
 
-Status: approved by Sam on 16 December 2026. Built, not installed. The first open question below is settled: agents can be warned while they work.
+Status: approved by Sam on 16 December 2026. Built and installed the same day. Both open questions below are settled: agents can be warned while they work, and the plugin runs in the desktop app.
 
 ## Why
 

@@ -311,7 +311,7 @@ Write tokens and checklist results for all six runs to `results.md`. If the plug
 
 What it does, how to change budgets (`~/.claude/token-budget/settings.json`), how to turn it off and how to remove it.
 
-- [ ] **Step 5: Commit, then ask Sam before installing**
+- [x] **Step 5: Commit, then ask Sam before installing**
 
 Installing changes every Claude Code session on this Mac. After a yes:
 
