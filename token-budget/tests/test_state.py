@@ -32,6 +32,12 @@ class StateTest(unittest.TestCase):
         self.state.forget("k")
         self.assertTrue(self.state.once("k"))
 
+    def test_said_lists_matching_keys(self):
+        for key in ("conversation-1", "conversation-2", "a1-0.8"):
+            self.state.once(key)
+        self.assertEqual(sorted(self.state.said("conversation-")),
+                         ["conversation-1", "conversation-2"])
+
     def test_sessions_are_separate(self):
         self.state.queue("line")
         self.assertTrue(self.state.once("k"))

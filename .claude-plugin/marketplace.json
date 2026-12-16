@@ -1,0 +1,14 @@
+{
+  "name": "sam-local",
+  "description": "Plugins kept on this Mac",
+  "owner": {
+    "name": "Sam"
+  },
+  "plugins": [
+    {
+      "name": "token-budget",
+      "description": "Token budgets and receipts for agents",
+      "source": "./token-budget"
+    }
+  ]
+}

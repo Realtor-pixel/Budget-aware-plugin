@@ -28,6 +28,11 @@ class State:
         except FileNotFoundError:
             pass
 
+    def said(self, prefix: str) -> List[str]:
+        """Keys passed to once() and not forgotten, starting with prefix."""
+        start = "said-" + prefix
+        return [n[len("said-"):] for n in os.listdir(self.folder) if n.startswith(start)]
+
     @contextmanager
     def _locked(self):
         with open(os.path.join(self.folder, "lock"), "w") as lock:
