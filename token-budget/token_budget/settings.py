@@ -13,8 +13,14 @@ def _defaults():
             "conversation_alert_every": 200000}
 
 
-def _positive(value):
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0
+def _between(low, value, high):
+    return (isinstance(value, (int, float)) and not isinstance(value, bool)
+            and low <= value <= high)
+
+
+def _tokens(value):
+    """Rules out slips such as 2 for 2 million."""
+    return _between(10000, value, 10 ** 12)
 
 
 def load(home: str) -> dict:
@@ -29,20 +35,20 @@ def load(home: str) -> dict:
         with open(path, "w") as f:
             json.dump(cfg, f, indent=2)
         return cfg
-    except ValueError:
+    except (OSError, ValueError):
         return cfg
     if not isinstance(saved, dict):
         return cfg
     if isinstance(saved.get("budgets"), dict):
         for name in cfg["budgets"]:
-            if _positive(saved["budgets"].get(name)):
+            if _tokens(saved["budgets"].get(name)):
                 cfg["budgets"][name] = int(saved["budgets"][name])
     if saved.get("default_budget") in list(cfg["budgets"]):
         cfg["default_budget"] = saved["default_budget"]
     warn_at = saved.get("warn_at")
-    if isinstance(warn_at, list) and warn_at and all(_positive(w) for w in warn_at):
+    if isinstance(warn_at, list) and warn_at and all(_between(0.01, w, 2) for w in warn_at):
         cfg["warn_at"] = sorted(warn_at)
-    if _positive(saved.get("conversation_alert_every")):
+    if _tokens(saved.get("conversation_alert_every")):
         cfg["conversation_alert_every"] = int(saved["conversation_alert_every"])
     return cfg
 

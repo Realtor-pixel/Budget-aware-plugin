@@ -57,15 +57,15 @@ Needs command-line Claude signed in (`claude`, then `/login`), which only Sam ca
 **Interfaces:**
 - Produces: a findings file answering the five questions in Step 3.
 
-- [ ] **Step 1: Start version control**
+- [x] **Step 1: Start version control**
 
 The folder isn't a git repository. Run `git init`, ignore `__pycache__/`, `.DS_Store`, `spike/` and `quality-check/runs/`, and commit `docs/` and `.gitignore`.
 
-- [ ] **Step 2: Run the test both ways**
+- [x] **Step 2: Run the test both ways**
 
 Run `spike/run.sh foreground`, save its output, then run `spike/run.sh background`.
 
-- [ ] **Step 3: Record the answers in the findings file**
+- [x] **Step 3: Record the answers in the findings file**
 
 1. Does a `PostToolUse` event inside an agent carry `agent_id`?
 2. Is the agent's own transcript up to date at that moment (`own.calls` rises by about one per Read)?
@@ -73,13 +73,13 @@ Run `spike/run.sh foreground`, save its output, then run `spike/run.sh backgroun
 4. At `SubagentStop`, does `own.calls` match the finished transcript?
 5. For a background agent, which main-conversation event comes first after `SubagentStop`?
 
-- [ ] **Step 4: Decide**
+- [x] **Step 4: Decide**
 
 - 1, 2 and 3 all yes: continue as written.
 - Any no: stop and tell Sam. The design's fallback replaces the warning half of Task 4 with three agent definitions, `token-budget/agents/budget-small.md`, `budget-medium.md` and `budget-large.md`, using `maxTurns: 10`, `25` and `60`. Receipts and the alert don't change.
 - 4 no: the receipt is built when it is delivered, not when the agent stops. Queue the agent's id and transcript path instead of the finished line.
 
-- [ ] **Step 5: Delete `spike/` and commit the findings**
+- [x] **Step 5: Delete `spike/` and commit the findings**
 
 ### Task 2: Read usage from transcripts
 
@@ -103,7 +103,7 @@ Transcript facts, checked on this Mac:
 - For the main transcript `X.jsonl`, agents are at `X/subagents/agent-<id>.jsonl` or `X/subagents/workflows/<run>/agent-<id>.jsonl`.
 - Summarizing writes `{"type":"system","subtype":"compact_boundary","compactMetadata":{"postTokens":20206}}`.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 Tests build transcripts in a temporary folder with a helper `assistant(id, inp, create, read, out, model="claude-sonnet-5-5")`.
 
@@ -134,13 +134,13 @@ def test_context_size_is_fast_on_huge_files(self): ...
     # 300 MB sparse file (seek, then write), one step at the end -> right size, under 1 second
 ```
 
-- [ ] **Step 2: Run the tests.** Expected: FAIL, `No module named 'token_budget.usage'`
-- [ ] **Step 3: Implement `usage.py`**
+- [x] **Step 2: Run the tests.** Expected: FAIL, `No module named 'token_budget.usage'`
+- [x] **Step 3: Implement `usage.py`**
 
 `context_size` reads backwards: the last 256 KB, doubling to at most 16 MB, until it finds a step or a `compact_boundary`, whichever is later in the file. Return `None` if it finds neither.
 
-- [ ] **Step 4: Run the tests.** Expected: PASS
-- [ ] **Step 5: Commit:** `add transcript usage reader`
+- [x] **Step 4: Run the tests.** Expected: PASS
+- [x] **Step 5: Commit:** `add transcript usage reader`
 
 ### Task 3: Settings, state and wording
 
@@ -158,7 +158,7 @@ def test_context_size_is_fast_on_huge_files(self): ...
 
 `home` is `~/.claude/token-budget`, or `$TOKEN_BUDGET_HOME` if set, so tests never touch the real one.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 # settings
@@ -192,8 +192,8 @@ def test_guidance_is_short(self):
     self.assertLess(len(GUIDANCE.split()), 200)
 ```
 
-- [ ] **Step 2: Run the tests.** Expected: FAIL, modules missing
-- [ ] **Step 3: Implement the three modules**
+- [x] **Step 2: Run the tests.** Expected: FAIL, modules missing
+- [x] **Step 3: Implement the three modules**
 
 - A budget counts only when a whole line is `Budget: <name>`, ignoring case.
 - `once` creates a marker file with `O_CREAT | O_EXCL`. `queue` and `drain` both hold `fcntl.flock` on one separate lock file, so no line is lost or delivered twice.
@@ -226,8 +226,8 @@ Never save tokens by skipping a test, review or verification step that a skill r
 Token receipts arrive after agents finish. Pass each one on to your human partner.
 ```
 
-- [ ] **Step 4: Run the tests.** Expected: PASS
-- [ ] **Step 5: Commit:** `add budgets, state and wording`
+- [x] **Step 4: Run the tests.** Expected: PASS
+- [x] **Step 5: Commit:** `add budgets, state and wording`
 
 ### Task 4: Connect it to Claude Code
 
@@ -250,7 +250,7 @@ The receipt label is `description` from `agent-<id>.meta.json` beside the transc
 
 The alert level is `size // conversation_alert_every`. Announce a level once. When the size drops, `forget` every level above the current one, so a summarized conversation can be announced again.
 
-- [ ] **Step 1: Write the failing tests**
+- [x] **Step 1: Write the failing tests**
 
 ```python
 def test_warns_once_at_80_percent(self): ...    # small budget, 410,000 used -> "410K" and "small budget of 500K"; again -> None
@@ -267,8 +267,8 @@ def test_output_shape(self): ...
 def test_garbage_input(self): ...               # "not json" -> exit code 0, empty stdout and stderr
 ```
 
-- [ ] **Step 2: Run the tests.** Expected: FAIL, modules missing
-- [ ] **Step 3: Implement the handler, script and configuration**
+- [x] **Step 2: Run the tests.** Expected: FAIL, modules missing
+- [x] **Step 3: Implement the handler, script and configuration**
 
 `hooks.json` registers `SessionStart` (matcher `startup|clear|compact`), `UserPromptSubmit`, `PostToolUse` and `SubagentStop`, each running:
 
@@ -278,24 +278,24 @@ def test_garbage_input(self): ...               # "not json" -> exit code 0, emp
 
 with `"timeout": 10`. The plugin is `token-budget`, version `0.1.0`. The marketplace is `sam-local`, with one plugin whose source is `./token-budget`.
 
-- [ ] **Step 4: Run all tests.** Expected: PASS
-- [ ] **Step 5: Validate.** Run `claude plugin validate token-budget` and `claude plugin validate .` Expected: both pass
-- [ ] **Step 6: Commit:** `connect token budget to Claude Code`
+- [x] **Step 4: Run all tests.** Expected: PASS
+- [x] **Step 5: Validate.** Run `claude plugin validate token-budget` and `claude plugin validate .` Expected: both pass
+- [x] **Step 6: Commit:** `connect token budget to Claude Code`
 
 ### Task 5: Check it for real
 
 **Files:**
 - Create: `token-budget/README.md`, `quality-check/README.md`, `quality-check/fixture/`, `quality-check/results.md`
 
-- [ ] **Step 1: Real agent, real receipt**
+- [x] **Step 1: Real agent, real receipt**
 
 Run command-line Claude with `--plugin-dir "$PWD/token-budget"`. Have it start one agent with `Budget: small` and a six-file reading task. Expected: the receipt appears in the answer, and its total equals the sum a separate `jq` command gets from that agent's transcript. Do the same with a background agent.
 
-- [ ] **Step 2: Force a warning**
+- [x] **Step 2: Force a warning**
 
 Set `small` to 60,000 in a temporary `TOKEN_BUDGET_HOME` and repeat. Expected: the agent reports what is done and what is left.
 
-- [ ] **Step 3: Run the same three tasks with and without the plugin**
+- [x] **Step 3: Run the same three tasks with and without the plugin**
 
 Both sides load Superpowers and use the same model. Each run starts from a fresh copy of `quality-check/fixture/`, a small Python project with unit tests and one planted bug.
 
@@ -307,7 +307,7 @@ Both sides load Superpowers and use the same model. Each run starts from a fresh
 
 Write tokens and checklist results for all six runs to `results.md`. If the plugin misses an item the other side passes, stop and tell Sam.
 
-- [ ] **Step 4: Write the README**
+- [x] **Step 4: Write the README**
 
 What it does, how to change budgets (`~/.claude/token-budget/settings.json`), how to turn it off and how to remove it.
 

@@ -32,8 +32,9 @@ def _warn_agent(event, state, cfg):
     usage = read_agent(path)
     name, limit, _ = settings.budget_for(usage.prompt, cfg)
     passed = [level for level in cfg["warn_at"] if usage.total >= level * limit]
-    # A list, not a generator: every passed level must be marked as said.
-    if any([state.once("%s-%s" % (event["agent_id"], level)) for level in passed]):
+    said = [state.once("%s-%s" % (event["agent_id"], level)) for level in passed]
+    # Only the highest level decides, so hooks running at once can't each win one.
+    if said and said[-1]:
         return messages.warning(usage.total, name, limit)
     return None
 
@@ -59,21 +60,22 @@ def _description(path):
 
 
 def _tell_main(event, state, cfg):
-    parts = []
-    size = _size(event.get("transcript_path"))
-    if size is not None and _new_level(size, state, cfg["conversation_alert_every"]):
-        parts.append(messages.alert(size))
+    alert = _alert(event, state, cfg)
     lines = state.drain()
-    if lines:
-        parts.insert(0, messages.receipts(lines))
+    parts = [messages.receipts(lines)] if lines else []
+    if alert:
+        parts.append(alert)
     return "\n\n".join(parts) or None
 
 
-def _size(path):
+def _alert(event, state, cfg):
     try:
-        return context_size(path) if path else None
-    except OSError:
-        return None
+        size = context_size(event["transcript_path"])
+        if size is not None and _new_level(size, state, cfg["conversation_alert_every"]):
+            return messages.alert(size)
+    except Exception:
+        pass  # receipts must still arrive
+    return None
 
 
 def _new_level(size, state, every):

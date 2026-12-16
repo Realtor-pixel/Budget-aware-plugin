@@ -16,13 +16,13 @@ Re-read tokens are the conversation being sent again at each step. They are most
 
 ## Change the budgets
 
-Edit `~/.claude/token-budget/settings.json`, which appears the first time the plugin runs. Changes apply straight away. A value that makes no sense is ignored and the default is used.
+Edit `~/.claude/token-budget/settings.json`, which appears the first time the plugin runs. Changes apply straight away. Write amounts in full: `2000000`, not `2` or `2M`. A value that makes no sense, including any amount under 10,000, is ignored and the default is used.
 
 | Setting | Default |
 |---|---|
 | `budgets` | small 500000, medium 2000000, large 6000000 |
 | `default_budget`, when Claude doesn't choose | medium |
-| `warn_at` | 0.8 and 1.0 of the budget |
+| `warn_at` | 0.8 and 1.0, meaning 80% and 100% of the budget |
 | `conversation_alert_every` | 200000 |
 
 ## Turn it off or remove it

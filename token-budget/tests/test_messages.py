@@ -43,7 +43,8 @@ class MessagesTest(unittest.TestCase):
 
     def test_guidance_does_not_move_ordinary_work_to_a_stronger_model(self):
         self.assertIn("Never pick a stronger model than your own", GUIDANCE)
-        self.assertIn("final review of a whole change", GUIDANCE)
+        self.assertIn("Use the strongest model for design work and the final review of a "
+                      "whole change.", GUIDANCE)
 
     def test_guidance_is_short(self):
         self.assertLess(len(GUIDANCE.split()), 200)

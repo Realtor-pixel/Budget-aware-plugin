@@ -8,7 +8,7 @@ KEEP_CHECKS = "Do not skip a required test, review or verification step."
 GUIDANCE = """Token budget plugin. When you start an agent:
 - Make the first line of its prompt "Budget: small", "Budget: medium" or "Budget: large".
 - Small is for looking something up or a mechanical edit. Medium is for one normal task or a focused review. Large is for broad research, a hard build or a final review.
-- Set its model. Use a cheaper model for small, mechanical work, and your own model for normal tasks and focused reviews. Never pick a stronger model than your own, except for design work or the final review of a whole change.
+- Set its model. Use a cheaper model for small, mechanical work, and your own model for normal tasks and focused reviews. Use the strongest model for design work and the final review of a whole change. Never pick a stronger model than your own for anything else.
 - Give it one narrow task, and name the files it needs.
 If an agent reports unfinished work because of its budget, decide whether the rest is worth another agent, and tell your human partner if you leave it out.
 Never save tokens by skipping a test, review or verification step that a skill requires.

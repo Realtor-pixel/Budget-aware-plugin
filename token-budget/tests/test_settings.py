@@ -43,9 +43,17 @@ class SettingsTest(unittest.TestCase):
         for text in ('{"budgets": {"small": "lots", "medium": 0, "large": true}}',
                      '{"budgets": 5, "default_budget": "huge"}',
                      '{"warn_at": ["soon"], "conversation_alert_every": -1}',
-                     '{"warn_at": 1}', '[1]'):
+                     '{"warn_at": 1}', '[1]',
+                     '{"budgets": {"small": 0.5, "medium": 2, "large": Infinity}}',
+                     '{"warn_at": [80, 100]}', '{"warn_at": [NaN]}',
+                     '{"conversation_alert_every": 0.2}',
+                     '{"conversation_alert_every": 1e999}'):
             self.save(text)
             self.assertEqual(settings.load(self.home), DEFAULTS, text)
+
+    def test_unreadable_file_gives_defaults(self):
+        os.makedirs(self.path)  # a folder where the file should be
+        self.assertEqual(settings.load(self.home), DEFAULTS)
 
     def test_budget_from_prompt(self):
         self.assertEqual(budget_for("Budget: small\nFind it", DEFAULTS), ("small", 500000, True))

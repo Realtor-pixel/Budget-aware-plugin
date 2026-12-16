@@ -6,6 +6,7 @@ import unittest
 from tests.helpers import assistant, summarized, user, write_transcript
 from token_budget.events import handle
 from token_budget.messages import AGENT_NOTE, GUIDANCE
+from token_budget.state import State
 
 
 class EventsTest(unittest.TestCase):
@@ -52,6 +53,12 @@ class EventsTest(unittest.TestCase):
     def test_jump_past_both_levels(self):
         self.agent(600000)
         self.assertIn("past your small budget", self.send("PostToolUse", "a1"))
+        self.assertIsNone(self.send("PostToolUse", "a1"))
+
+    def test_parallel_hook_that_lost_the_highest_level_stays_quiet(self):
+        # Another hook has claimed 100% but not yet 80%.
+        self.agent(600000)
+        State(self.home, "s1").once("a1-1.0")
         self.assertIsNone(self.send("PostToolUse", "a1"))
 
     def test_second_warning_at_100_percent(self):
@@ -112,6 +119,12 @@ class EventsTest(unittest.TestCase):
         self.agent(1000)
         self.send("SubagentStop", "a1")
         os.remove(self.main)
+        self.assertIn("Token receipts", self.send("PostToolUse"))
+
+    def test_receipt_survives_a_failing_alert(self):
+        self.agent(1000)
+        self.send("SubagentStop", "a1")
+        write_transcript(self.main, [summarized("many")])
         self.assertIn("Token receipts", self.send("PostToolUse"))
 
     def test_missing_transcript_is_silent(self):

@@ -13,7 +13,7 @@
 | review | without | pass | 488,271 | 0.410 | Sonnet |
 | review | with | pass | 695,206 | 0.717 | Opus |
 
-In total the plugin side used 14% more tokens, and its weighted cost was 19% higher. The cause was the plugin's own instruction to keep the strongest model for reviews, which sent a small review to Opus. The instruction now says never to pick a stronger model than the session's, except for design work or the final review of a whole change.
+In total the plugin side used 14% more tokens, and its weighted cost was 19% higher. The likely cause of the higher cost is the plugin's own instruction to keep the strongest model for reviews, which sent a small review to Opus. The difference in tokens is within the normal variation seen in the second round. The instruction now reserves the strongest model for design work and the final review of a whole change.
 
 ## Second round: the review again, after that fix
 
