@@ -3,3 +3,21 @@ __pycache__/
 spike/
 quality-check/runs/
 .superpowers/
+
+# Secrets and local settings
+.env
+.env.*
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+.claude/settings.local.json
+
+# Build output and installed packages
+build/
+dist/
+*.egg-info/
+.venv/
+venv/
+node_modules/
+*.log
