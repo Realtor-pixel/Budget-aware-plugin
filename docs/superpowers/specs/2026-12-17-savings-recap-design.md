@@ -1,6 +1,6 @@
 # Savings recap: a skill for the token budget plugin
 
-Status: approved by the user on 17 December 2026. Short design.
+Status: approved by the user on 17 December 2026. Short design. Corrected the same day in 0.2.1; see "Corrections" at the end, which wins where it differs from the text above it.
 
 ## Why
 
@@ -71,3 +71,13 @@ The skill runs the script and relays the output. Flags: `--days N`, `--all`, `--
 - A real run against this Mac's records, compared with the measured baseline: since install, 15 conversations, 23 agents, 12 compactions, about 60M re-read tokens, 7 alerts, 9 warnings to 5 agents.
 - `claude plugin validate token-budget` and `claude plugin validate .`.
 - If command-line Claude is signed in, a headless trigger of the skill.
+
+## Corrections (0.2.1)
+
+Checking 0.2.0 against a second Mac's records showed three problems.
+
+1. **Copies were counted twice.** Claude Code can copy a conversation's history into a second file, with the same message ids, compaction ids and timestamps. There, `--all` reported 15.2B conversation tokens instead of 7.6B, and 190 compactions instead of 118. Each step and compaction is now counted once across all files, oldest file first. Agent files with the same name are one agent, and the fullest copy is used.
+2. **Alerts disappeared.** After a compaction, the hook deleted the conversation's `said-conversation-N` marker so the alert could be given again. The recap needs that marker. The hook now renames it to `past-conversation-N-<time>`, which keeps its modification time. This is the only hook change; what the hook says, and when, is the same.
+3. **The headline claimed too much.** It added up every compaction, including automatic ones and ones from before the plugin was installed. The plugin is now credited only with a compaction the user ran (`trigger` is `manual`) after an alert given since the previous compaction. Everything else is on a separate line.
+
+Known limit: if a conversation is copied after a credited compaction, the copy's new steps go on the "Other compactions" line, so the plugin's saving can be understated but not overstated.

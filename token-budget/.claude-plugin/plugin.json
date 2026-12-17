@@ -1,6 +1,6 @@
 {
   "name": "token-budget",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Budgets, warnings, token receipts and savings recaps for agents, and an alert when a conversation gets expensive",
   "author": {
     "name": "Sam"

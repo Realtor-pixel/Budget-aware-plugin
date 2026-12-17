@@ -16,20 +16,22 @@ Re-read tokens are the conversation being sent again at each step. They are most
 
 ## Get a savings recap
 
-Ask Claude "how much did I save?" or run `/token-budget:savings-recap`. You get about five lines:
+Ask Claude "how much did I save?" or run `/token-budget:savings-recap`. You get about six lines (example figures):
 
     Token budget recap · since 17 Dec 2026 01:24
 
-    Saved 60.5M tokens of re-reading across 12 compactions; 2 followed a plugin alert (16.3M).
+    Saved after a plugin alert: 16.3M tokens of re-reading, from 2 compactions you ran.
+    Other compactions: 44.2M tokens across 10, not credited to the plugin.
     Spent 287M tokens: 274M in 15 conversations, 12.8M across 23 agents (81% re-read).
     Agents: 9 under budget (3.2M headroom), 2 over, 12 with no budget chosen. Warnings: 9 to 5 agents.
     Alerts: 7 across 7 conversations. Models: Sonnet 12 · Opus 7 · Haiku 4.
+    The cost of writing each summary is not subtracted.
 
-Compaction shortens what every later step re-reads, so the recap counts those tokens as saved, with the part that followed one of the plugin's own alerts shown separately. Then it adds what was actually spent, in conversations and in agents, how many agents stayed under or went over their budget, the warnings and alerts sent, and which models ran. An agent that stops after a warning has no measurable counterfactual, so agents are reported as activity, not as savings.
+Compaction shortens what every later step re-reads. The plugin gets credit only when you ran `/compact` after one of its alerts. Compactions Claude Code made on its own, or that you ran without an alert, are on their own line. Then the recap adds what was actually spent, in conversations and in agents, how many agents stayed under or went over their budget, the warnings and alerts sent, and which models ran. An agent that stops after a warning has no measurable counterfactual, so agents are reported as activity, not as savings.
 
 The default window is since the plugin was first used. Add `--days 7`, `--days 30` or `--all` to widen or narrow it; "this week" and "all time" in the request pick the flag for you.
 
-It reads the conversation records Claude Code keeps on this Mac and the plugin's own markers, writes nothing and sends nothing anywhere. Compactions Claude Code made on its own are counted too, and the summary's own cost is not subtracted.
+It reads the conversation records Claude Code keeps on this Mac and the plugin's own markers, writes nothing and sends nothing anywhere. A conversation or agent that Claude Code copied into a second file is counted once. Alerts that were followed by a compaction before version 0.2.1 left no record, so they are missing.
 
 ## Change the budgets
 

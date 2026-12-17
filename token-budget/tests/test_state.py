@@ -1,3 +1,4 @@
+import os
 import tempfile
 import threading
 import unittest
@@ -26,11 +27,21 @@ class StateTest(unittest.TestCase):
         self.assertEqual(results.count(True), 1)
         self.assertEqual(len(results), 20)
 
-    def test_forget(self):
+    def test_a_retired_key_can_be_said_again(self):
         self.assertTrue(self.state.once("k"))
-        self.state.forget("k")
-        self.state.forget("k")
+        self.state.retire("k")
+        self.state.retire("k")
+        self.assertEqual(self.state.said("k"), [])
         self.assertTrue(self.state.once("k"))
+
+    def test_retiring_keeps_every_record_with_its_time(self):
+        for stamp in (1000, 2000):
+            self.state.once("k")
+            os.utime(os.path.join(self.state.folder, "said-k"), (stamp, stamp))
+            self.state.retire("k")
+        kept = [n for n in os.listdir(self.state.folder) if n.startswith("past-k-")]
+        self.assertEqual(sorted(os.stat(os.path.join(self.state.folder, n)).st_mtime
+                                for n in kept), [1000, 2000])
 
     def test_said_lists_matching_keys(self):
         for key in ("conversation-1", "conversation-2", "a1-0.8"):

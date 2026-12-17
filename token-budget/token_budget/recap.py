@@ -3,13 +3,14 @@ import glob
 import os
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Set, Tuple
 
 from token_budget import messages, settings, usage
 
 CONVERSATION_PATTERN = os.path.join("*", "*.jsonl")
 AGENT_PATTERN = os.path.join("**", "agent-*.jsonl")
-MARKER_PATTERN = os.path.join("state", "*", "said-*")
+SAID_PATTERN = os.path.join("state", "*", "said-*")
+PAST_ALERT_PATTERN = os.path.join("state", "*", "past-conversation-*")
 
 
 @dataclass
@@ -76,11 +77,16 @@ def first_use(home: str) -> Optional[float]:
     return min(times) if times else None
 
 
-def read_conversation(path: str, since: Optional[float] = None,
-                      alert_at: Optional[float] = None) -> ConversationUsage:
-    """One conversation's steps, spend and re-reading kept out of context."""
+def read_conversation(path: str, since: Optional[float] = None, alerts: Sequence[float] = (),
+                      counted: Optional[Set] = None) -> ConversationUsage:
+    """One conversation's steps, spend and re-reading kept out of context.
+
+    A resumed conversation can be copied into a second file. Pass the same `counted` set
+    for every file, and what an earlier file already counted is not counted again.
+    """
+    counted = set() if counted is None else counted
     steps = {}  # message id -> (context, total, reread, timestamp)
-    order: List[Tuple] = []  # ("s", id) or ("b", pre, timestamp)
+    order: List[Tuple] = []  # ("s", id) or ("b", id, pre, timestamp, ran by the user)
     seen = set()
     try:
         with open(path, "rb") as f:
@@ -89,8 +95,10 @@ def read_conversation(path: str, since: Optional[float] = None,
                     continue
                 entry = usage.record(line)
                 if entry.get("subtype") == "compact_boundary":
-                    pre = (entry.get("compactMetadata") or {}).get("preTokens")
-                    order.append(("b", pre if isinstance(pre, int) else None, _time(entry)))
+                    details = entry.get("compactMetadata") or {}
+                    pre = details.get("preTokens")
+                    order.append(("b", entry.get("uuid"), pre if isinstance(pre, int) else None,
+                                  _time(entry), details.get("trigger") == "manual"))
                     continue
                 found = usage.step(entry)
                 if not found:
@@ -108,32 +116,45 @@ def read_conversation(path: str, since: Optional[float] = None,
     except OSError:
         return ConversationUsage(0, 0, 0, 0, 0, 0, 0)
 
-    base, base_time, last = None, None, None
-    counted = total = reread = saved = saved_alert = compactions = comp_alert = 0
+    def first_time(kind, key):
+        if key is None:
+            return True
+        if (kind, key) in counted:
+            return False
+        counted.add((kind, key))
+        return True
+
+    found = ConversationUsage(0, 0, 0, 0, 0, 0, 0)
+    base, last, previous, credited = None, None, None, False
     for event in order:
         if event[0] == "s":
             context, step_total, step_reread, stamp = steps[event[1]]
             last = context
             if since is not None and (stamp is None or stamp < since):
                 continue
-            counted += 1
-            total += step_total
-            reread += step_reread
-            if base is not None:
-                saving = base - context
-                if saving > 0:
-                    saved += saving
-                    if alert_at is not None and base_time is not None and base_time >= alert_at:
-                        saved_alert += saving
+            if not first_time("s", event[1]):
+                continue
+            found.steps += 1
+            found.total += step_total
+            found.reread += step_reread
+            saving = max(0, base - context) if base is not None else 0
+            found.saved += saving
+            if credited:
+                found.saved_after_alert += saving
         else:
-            _, pre, stamp = event
+            _, key, pre, stamp, by_user = event
             base = pre if pre is not None else last
-            base_time = stamp
-            if since is None or (stamp is not None and stamp >= since):
-                compactions += 1
-                if alert_at is not None and stamp is not None and stamp >= alert_at:
-                    comp_alert += 1
-    return ConversationUsage(counted, total, reread, saved, compactions, saved_alert, comp_alert)
+            # An automatic compaction would have happened without the alert.
+            credited = by_user and stamp is not None and any(
+                alert <= stamp and (previous is None or alert > previous) for alert in alerts)
+            previous = stamp if stamp is not None else previous
+            if since is not None and (stamp is None or stamp < since):
+                continue
+            if first_time("b", key):
+                found.compactions += 1
+                if credited:
+                    found.compactions_after_alert += 1
+    return found
 
 
 def _mtime(path: str) -> Optional[float]:
@@ -143,59 +164,33 @@ def _mtime(path: str) -> Optional[float]:
         return None
 
 
-def _marker_name(path: str) -> str:
-    return os.path.basename(path)[len("said-"):]
+def _stamped(home: str, pattern: str):
+    """Each marker's conversation, name and time."""
+    for path in glob.glob(os.path.join(glob.escape(home), pattern)):
+        stamp = _mtime(path)
+        if stamp is not None:
+            yield os.path.basename(os.path.dirname(path)), os.path.basename(path), stamp
 
 
 def _markers(home: str, since: Optional[float]):
     """Alert times for every conversation, and the marker counts in the window."""
-    alert_times: Dict[str, float] = {}
-    warnings = 0
-    warned = set()
-    alerts = 0
-    alerted = set()
-    for path in glob.glob(os.path.join(glob.escape(home), MARKER_PATTERN)):
-        stamp = _mtime(path)
-        if stamp is None:
-            continue
-        session = os.path.basename(os.path.dirname(path))
-        name = _marker_name(path)
-        if name.startswith("conversation-"):
-            alert_times[session] = min(alert_times.get(session, stamp), stamp)
-            if since is None or stamp >= since:
-                alerts += 1
-                alerted.add(session)
+    alert_times: Dict[str, List[float]] = {}
+    warned = []
+    for session, name, stamp in _stamped(home, SAID_PATTERN):
+        if name.startswith("said-conversation-"):
+            alert_times.setdefault(session, []).append(stamp)
         elif since is None or stamp >= since:
-            warnings += 1
-            warned.add(name.rsplit("-", 1)[0])
-    return alert_times, warnings, len(warned), alerts, len(alerted)
+            warned.append(name[len("said-"):].rsplit("-", 1)[0])
+    for session, _, stamp in _stamped(home, PAST_ALERT_PATTERN):
+        alert_times.setdefault(session, []).append(stamp)
+    alerted = [session for session, stamps in alert_times.items() for stamp in stamps
+               if since is None or stamp >= since]
+    return alert_times, len(warned), len(set(warned)), len(alerted), len(set(alerted))
 
 
-def collect(home: str, projects: str, since: Optional[float] = None) -> Totals:
-    """Everything in the window, from the transcripts and the plugin's markers."""
-    totals = Totals()
-    alert_times, totals.warnings, totals.warned_agents, totals.alerts, \
-        totals.alerted_conversations = _markers(home, since)
-
-    for path in glob.glob(os.path.join(glob.escape(projects), CONVERSATION_PATTERN)):
-        if "/subagents/" in path.replace(os.sep, "/"):
-            continue
-        stamp = _mtime(path)
-        if since is not None and (stamp is None or stamp < since):
-            continue
-        session = os.path.splitext(os.path.basename(path))[0]
-        found = read_conversation(path, since, alert_times.get(session))
-        if found.steps == 0:
-            continue
-        totals.conversations += 1
-        totals.conversation_tokens += found.total
-        totals.conversation_reread += found.reread
-        totals.compactions += found.compactions
-        totals.saved += found.saved
-        totals.saved_after_alert += found.saved_after_alert
-        totals.compactions_after_alert += found.compactions_after_alert
-
-    cfg = settings.read(home)
+def _agents(projects: str, since: Optional[float]):
+    """Each agent once. Copying a conversation copies its agents, so keep the fullest record."""
+    fullest: Dict[str, usage.AgentUsage] = {}
     for path in glob.glob(os.path.join(glob.escape(projects), AGENT_PATTERN), recursive=True):
         if "/subagents/" not in path.replace(os.sep, "/"):
             continue
@@ -206,6 +201,38 @@ def collect(home: str, projects: str, since: Optional[float] = None) -> Totals:
             found = usage.read_agent(path)
         except OSError:
             continue
+        name = os.path.basename(path)
+        if name not in fullest or found.total > fullest[name].total:
+            fullest[name] = found
+    return fullest.values()
+
+
+def collect(home: str, projects: str, since: Optional[float] = None) -> Totals:
+    """Everything in the window, from the transcripts and the plugin's markers."""
+    totals = Totals()
+    alert_times, totals.warnings, totals.warned_agents, totals.alerts, \
+        totals.alerted_conversations = _markers(home, since)
+
+    # Oldest first, so an original is counted before its copies.
+    paths = glob.glob(os.path.join(glob.escape(projects), CONVERSATION_PATTERN))
+    counted: Set = set()
+    for path in sorted(paths, key=lambda p: (_created(p) or 0, p)):
+        stamp = _mtime(path)
+        if since is not None and (stamp is None or stamp < since):
+            continue
+        session = os.path.splitext(os.path.basename(path))[0]
+        found = read_conversation(path, since, alert_times.get(session, ()), counted)
+        if found.steps:
+            totals.conversations += 1
+        totals.conversation_tokens += found.total
+        totals.conversation_reread += found.reread
+        totals.compactions += found.compactions
+        totals.saved += found.saved
+        totals.saved_after_alert += found.saved_after_alert
+        totals.compactions_after_alert += found.compactions_after_alert
+
+    cfg = settings.read(home)
+    for found in _agents(projects, since):
         _, limit, chosen = settings.budget_for(found.prompt, cfg)
         totals.agents += 1
         totals.agent_tokens += found.total
@@ -221,17 +248,24 @@ def collect(home: str, projects: str, since: Optional[float] = None) -> Totals:
     return totals
 
 
-def _saved_line(totals: Totals) -> str:
-    if totals.compactions <= 0:
-        return "No compactions in this window, so no re-reading saved yet."
-    line = "Saved %s tokens of re-reading across %d compaction%s" % (
-        messages.amount(totals.saved), totals.compactions,
-        "" if totals.compactions == 1 else "s")
-    if totals.compactions_after_alert:
-        line += "; %d followed a plugin alert" % totals.compactions_after_alert
-        if totals.saved_after_alert > 0:
-            line += " (%s)" % messages.amount(totals.saved_after_alert)
-    return line + "."
+def _saved_lines(totals: Totals) -> List[str]:
+    """What followed an alert first. The rest would have happened without the plugin."""
+    if not (totals.compactions or totals.saved):
+        return ["No compactions in this window, so no re-reading saved yet."]
+    count, saved = totals.compactions_after_alert, totals.saved_after_alert
+    if count or saved:
+        source = "%d compaction%s you ran" % (count, "" if count == 1 else "s") if count \
+            else "an earlier compaction"
+        lines = ["Saved after a plugin alert: %s tokens of re-reading, from %s."
+                 % (messages.amount(saved), source)]
+    else:
+        lines = ["No savings to credit to the plugin: no /compact followed one of its alerts."]
+    count, saved = totals.compactions - count, totals.saved - saved
+    if count or saved:
+        source = " across %d" % count if count else ", from before this window"
+        lines.append("Other compactions: %s tokens%s, not credited to the plugin."
+                     % (messages.amount(saved), source))
+    return lines
 
 
 def _spent_line(totals: Totals) -> str:
@@ -273,19 +307,19 @@ def _activity_line(totals: Totals) -> str:
     return ". ".join(chunks) + "." if chunks else ""
 
 
-def report(totals: Totals, window_label: str) -> str:
+def report(totals: Totals, window_label: str, widest: bool = False) -> str:
     """The recap as the skill prints it."""
     lines = ["Token budget recap · " + window_label, ""]
     if not (totals.conversations or totals.agents or totals.compactions
             or totals.alerts or totals.warnings):
-        lines.append("No token-budget activity in this window. Widen it with --all.")
+        lines.append("No token-budget activity recorded." if widest else
+                     "No token-budget activity in this window. Widen it with --all.")
         return "\n".join(lines)
-    lines.append(_saved_line(totals))
+    lines.extend(_saved_lines(totals))
     lines.append(_spent_line(totals))
     for line in (_agents_line(totals), _activity_line(totals)):
         if line:
             lines.append(line)
-    if totals.compactions > 0:
-        lines.append("Compactions Claude Code made on its own are counted too; the summary's "
-                     "own cost is not subtracted.")
+    if totals.compactions or totals.saved:
+        lines.append("The cost of writing each summary is not subtracted.")
     return "\n".join(lines)

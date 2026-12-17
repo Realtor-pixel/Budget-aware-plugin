@@ -1,6 +1,7 @@
 """Small files that remember what was already said, per conversation."""
 import fcntl
 import os
+import time
 from contextlib import contextmanager
 from typing import List
 
@@ -22,14 +23,16 @@ class State:
         except FileExistsError:
             return False
 
-    def forget(self, key: str) -> None:
+    def retire(self, key: str) -> None:
+        """Lets a key be said again. The old marker is kept, with its time, for the recap."""
+        past = os.path.join(self.folder, "past-%s-%d" % (os.path.basename(key), time.time_ns()))
         try:
-            os.remove(self._marker(key))
+            os.rename(self._marker(key), past)
         except FileNotFoundError:
             pass
 
     def said(self, prefix: str) -> List[str]:
-        """Keys passed to once() and not forgotten, starting with prefix."""
+        """Keys passed to once() and not retired, starting with prefix."""
         start = "said-" + prefix
         return [n[len("said-"):] for n in os.listdir(self.folder) if n.startswith(start)]
 

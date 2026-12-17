@@ -10,6 +10,7 @@ from unittest import mock
 
 from tests.helpers import assistant, summarized, user, write_transcript
 from token_budget import recap, settings
+from token_budget.events import handle
 from token_budget.recap import Totals
 
 CLI = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -89,8 +90,9 @@ class SavingsTest(RecapTest):
 
     def test_boundary_without_a_timestamp_sets_the_base_but_is_never_attributed(self):
         path = self.transcript("s.jsonl", [
-            step("m1", 1000, A), summarized(200, pre_tokens=900), step("m2", 300, B)])
-        found = recap.read_conversation(path, alert_at=epoch(A))
+            step("m1", 1000, A), summarized(200, pre_tokens=900, trigger="manual"),
+            step("m2", 300, B)])
+        found = recap.read_conversation(path, alerts=[epoch(A)])
         self.assertEqual((found.compactions, found.saved), (1, 600))
         self.assertEqual((found.compactions_after_alert, found.saved_after_alert), (0, 0))
 
@@ -124,11 +126,30 @@ class SavingsTest(RecapTest):
     def test_alert_attribution(self):
         path = self.transcript("s.jsonl", [
             step("m1", 1000, A), summarized(200, pre_tokens=900, timestamp=B),
-            step("m2", 300, C), summarized(200, pre_tokens=800, timestamp=D),
+            step("m2", 300, C), summarized(200, pre_tokens=800, timestamp=D, trigger="manual"),
             step("m3", 100, E)])
-        found = recap.read_conversation(path, alert_at=epoch(C))
+        found = recap.read_conversation(path, alerts=[epoch(C)])
         self.assertEqual((found.compactions, found.saved), (2, 600 + 700))
         self.assertEqual((found.compactions_after_alert, found.saved_after_alert), (1, 700))
+
+    def test_an_automatic_compaction_is_never_credited_to_an_alert(self):
+        path = self.transcript("s.jsonl", [
+            step("m1", 1000, A), summarized(200, pre_tokens=900, timestamp=C),
+            step("m2", 300, D)])
+        found = recap.read_conversation(path, alerts=[epoch(B)])
+        self.assertEqual((found.compactions, found.saved), (1, 600))
+        self.assertEqual((found.compactions_after_alert, found.saved_after_alert), (0, 0))
+
+    def test_an_alert_is_credited_only_with_the_next_compaction(self):
+        path = self.transcript("s.jsonl", [
+            step("m1", 1000, A),
+            summarized(200, pre_tokens=900, timestamp=C, trigger="manual"),
+            step("m2", 300, D),
+            summarized(200, pre_tokens=800, timestamp=E, trigger="manual"),
+            step("m3", 100, "2026-12-01T00:05:00Z")])
+        found = recap.read_conversation(path, alerts=[epoch(B)])
+        self.assertEqual((found.compactions, found.saved), (2, 600 + 700))
+        self.assertEqual((found.compactions_after_alert, found.saved_after_alert), (1, 600))
 
     def test_skips_broken_and_unreadable_records(self):
         path = self.transcript("s.jsonl", [step("m1", 1000, A), user("hi")],
@@ -196,12 +217,73 @@ class CollectTest(RecapTest):
 
     def test_an_alert_marker_attributes_later_savings(self):
         self.transcript("s1.jsonl", [
-            step("m1", 1000, A), summarized(200, pre_tokens=900, timestamp=B),
+            step("m1", 1000, A),
+            summarized(200, pre_tokens=900, timestamp=B, trigger="manual"),
             step("m2", 300, C)])
         self.marker("s1", "conversation-1", epoch(B))
         totals = recap.collect(self.home, self.projects)
         self.assertEqual((totals.compactions_after_alert, totals.saved_after_alert), (1, 600))
         self.assertEqual((totals.alerts, totals.alerted_conversations), (1, 1))
+
+    def test_an_alert_still_counts_after_the_hook_sees_the_compaction(self):
+        now = time.time()
+
+        def at(offset):
+            return datetime.fromtimestamp(now + offset, timezone.utc).isoformat()
+
+        before = [step("m1", 250000, at(-60))]
+        path = self.transcript("s1.jsonl", before)
+        event = {"hook_event_name": "PostToolUse", "session_id": "s1", "transcript_path": path}
+        self.assertIn("now about 250K tokens", handle(event, self.home))
+        self.transcript("s1.jsonl", before + [
+            summarized(20000, pre_tokens=250000, timestamp=at(60), trigger="manual"),
+            step("m2", 30000, at(61))])
+        self.assertIsNone(handle(event, self.home))
+        totals = recap.collect(self.home, self.projects)
+        self.assertEqual((totals.alerts, totals.alerted_conversations), (1, 1))
+        self.assertEqual((totals.compactions_after_alert, totals.saved_after_alert), (1, 220000))
+
+    def test_a_copied_conversation_is_counted_once(self):
+        history = [step("m1", 1000, A),
+                   summarized(200, pre_tokens=900, timestamp=B, uuid="b1"),
+                   step("m2", 300, C)]
+        self.transcript("one.jsonl", history)
+        self.transcript("two.jsonl", history)
+        totals = recap.collect(self.home, self.projects)
+        self.assertEqual((totals.conversations, totals.conversation_tokens), (1, 1001 + 301))
+        self.assertEqual((totals.compactions, totals.saved), (1, 600))
+
+    def test_a_copy_that_continues_adds_only_its_new_steps(self):
+        history = [step("m1", 1000, A),
+                   summarized(200, pre_tokens=900, timestamp=B, uuid="b1"),
+                   step("m2", 300, C)]
+        self.transcript("one.jsonl", history)
+        self.transcript("two.jsonl", history + [step("m3", 400, D)])
+        totals = recap.collect(self.home, self.projects)
+        self.assertEqual((totals.conversations, totals.conversation_tokens),
+                         (2, 1001 + 301 + 401))
+        self.assertEqual((totals.compactions, totals.saved), (1, 600 + 500))
+
+    def test_the_original_keeps_the_credit_for_its_alert(self):
+        history = [step("m1", 1000, A),
+                   summarized(200, pre_tokens=900, timestamp=C, trigger="manual", uuid="b1"),
+                   step("m2", 300, D)]
+        original = self.transcript("z.jsonl", history)
+        copy = self.transcript("a.jsonl", history)
+        self.marker("z", "conversation-1", epoch(B))
+        with mock.patch.object(recap, "_created",
+                               side_effect=lambda p: {original: 1.0, copy: 2.0}.get(p)):
+            totals = recap.collect(self.home, self.projects)
+        self.assertEqual((totals.compactions_after_alert, totals.saved_after_alert), (1, 600))
+
+    def test_a_copied_agent_is_counted_once_at_its_fullest(self):
+        self.settings()
+        start = [user("Budget: small"), assistant("x1", 0, 1000, 0, 0)]
+        self.agent("a", start, session="s1")
+        self.agent("a", start + [assistant("x2", 0, 2000, 0, 0)], session="s2")
+        totals = recap.collect(self.home, self.projects)
+        self.assertEqual((totals.agents, totals.agent_tokens, totals.under_budget), (1, 3000, 1))
+        self.assertEqual(totals.models, {"claude-sonnet-5-5": 1})
 
 
 class FirstUseTest(RecapTest):
@@ -250,15 +332,14 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(recap.report(totals, "since 17 Dec 2026 01:24"), "\n".join([
             "Token budget recap · since 17 Dec 2026 01:24",
             "",
-            "Saved 60.5M tokens of re-reading across 12 compactions; 2 followed a plugin "
-            "alert (16.3M).",
+            "Saved after a plugin alert: 16.3M tokens of re-reading, from 2 compactions you ran.",
+            "Other compactions: 44.2M tokens across 10, not credited to the plugin.",
             "Spent 286.8M tokens: 274M in 15 conversations, 12.8M across 23 agents "
             "(81% re-read).",
             "Agents: 9 under budget (3.2M headroom), 2 over, 12 with no budget chosen. "
             "Warnings: 9 to 5 agents.",
             "Alerts: 7 across 7 conversations. Models: Sonnet 12 · Opus 7 · Haiku 4.",
-            "Compactions Claude Code made on its own are counted too; the summary's own "
-            "cost is not subtracted.",
+            "The cost of writing each summary is not subtracted.",
         ]))
 
     def test_empty_window(self):
@@ -268,6 +349,33 @@ class ReportTest(unittest.TestCase):
             "No token-budget activity in this window. Widen it with --all.",
         ]))
 
+    def test_empty_history_does_not_suggest_widening(self):
+        text = recap.report(Totals(), "all recorded history", widest=True)
+        self.assertEqual(text.splitlines()[2], "No token-budget activity recorded.")
+
+    def test_automatic_compactions_are_not_the_headline(self):
+        lines = recap.report(Totals(conversations=1, conversation_tokens=100000,
+                                    compactions=2, saved=6000000), "x").splitlines()
+        self.assertEqual(lines[2], "No savings to credit to the plugin: no /compact "
+                                   "followed one of its alerts.")
+        self.assertEqual(lines[3], "Other compactions: 6M tokens across 2, "
+                                   "not credited to the plugin.")
+
+    def test_savings_from_a_compaction_before_the_window_are_shown(self):
+        text = recap.report(Totals(conversations=1, conversation_tokens=100000,
+                                   saved=90000, saved_after_alert=50000), "last 7 days")
+        self.assertIn("Saved after a plugin alert: 50K tokens of re-reading, "
+                      "from an earlier compaction.", text)
+        self.assertIn("Other compactions: 40K tokens, from before this window, "
+                      "not credited to the plugin.", text)
+
+    def test_no_other_compactions_leaves_that_line_out(self):
+        text = recap.report(Totals(conversations=1, conversation_tokens=100000,
+                                   compactions=1, saved=50000,
+                                   compactions_after_alert=1, saved_after_alert=50000), "x")
+        self.assertIn("50K tokens of re-reading, from 1 compaction you ran.", text)
+        self.assertNotIn("Other compactions", text)
+
     def test_no_compactions_and_no_agents(self):
         text = recap.report(Totals(conversations=1, conversation_tokens=100000),
                             "all recorded history")
@@ -275,7 +383,7 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(lines[2], "No compactions in this window, so no re-reading saved yet.")
         self.assertEqual(lines[3], "Spent 100K tokens: 100K in 1 conversation.")
         self.assertEqual(len(lines), 4)
-        self.assertNotIn("Compactions Claude Code", text)
+        self.assertNotIn("each summary", text)
 
     def test_omits_the_warning_clause_and_the_activity_line(self):
         text = recap.report(Totals(conversations=1, conversation_tokens=100000,
@@ -285,18 +393,9 @@ class ReportTest(unittest.TestCase):
         self.assertNotIn("Warnings:", text)
         self.assertNotIn("Alerts:", text)
         self.assertNotIn("Models:", text)
-        self.assertIn("Saved 50K tokens of re-reading across 1 compaction.", text)
+        self.assertIn("Other compactions: 50K tokens across 1, not credited", text)
         self.assertIn("1 under budget (1K headroom), 0 over, 0 with no budget chosen.", text)
         self.assertTrue(text.endswith("not subtracted."))
-
-    def test_an_alert_that_saved_nothing_has_no_amount(self):
-        text = recap.report(Totals(conversations=1, conversation_tokens=100000,
-                                   compactions=3, saved=50000,
-                                   compactions_after_alert=3, saved_after_alert=0),
-                            "all recorded history")
-        self.assertIn("Saved 50K tokens of re-reading across 3 compactions; "
-                      "3 followed a plugin alert.", text)
-        self.assertNotIn("plugin alert (", text)
 
     def test_top_three_models_ties_alphabetical(self):
         totals = Totals(conversations=1, conversation_tokens=1000, agents=1,
@@ -323,14 +422,14 @@ class CliTest(RecapTest):
         self.assertEqual(result.returncode, 0)
         self.assertTrue(result.stdout.startswith(
             "Token budget recap · all recorded history"))
-        self.assertIn("Saved 60K tokens of re-reading across 1 compaction.", result.stdout)
+        self.assertIn("Other compactions: 60K tokens across 1, not credited", result.stdout)
         self.assertIn("Spent 130K tokens: 130K in 1 conversation.", result.stdout)
 
     def test_empty_window(self):
         result = self.run_cli("--all")
         self.assertEqual(result.returncode, 0)
-        self.assertIn("No token-budget activity in this window. Widen it with --all.",
-                      result.stdout)
+        self.assertIn("No token-budget activity recorded.", result.stdout)
+        self.assertNotIn("--all", result.stdout)
 
     def test_missing_projects_directory(self):
         env = dict(os.environ, TOKEN_BUDGET_HOME=self.home)
@@ -366,6 +465,18 @@ class CliTest(RecapTest):
 
     def test_days_must_be_positive(self):
         self.assertEqual(self.run_cli("--days", "0").returncode, 2)
+
+
+class SkillTest(unittest.TestCase):
+    def test_header_is_strict_yaml(self):
+        path = os.path.join(os.path.dirname(os.path.dirname(CLI)),
+                            "skills", "savings-recap", "SKILL.md")
+        with open(path, encoding="utf-8") as f:
+            header = f.read().split("---\n")[1]
+        for line in header.splitlines():
+            value = line.split(": ", 1)[1]
+            if not value.startswith('"'):
+                self.assertNotIn(": ", value)
 
 
 if __name__ == "__main__":

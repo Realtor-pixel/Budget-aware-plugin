@@ -82,5 +82,5 @@ def _new_level(size, state, every):
     level = size // every
     for key in state.said("conversation-"):
         if int(key.rsplit("-", 1)[1]) > level:
-            state.forget(key)
+            state.retire(key)
     return level > 0 and state.once("conversation-%d" % level)

@@ -19,9 +19,11 @@ def assistant(id, inp, create, read, out, model="claude-sonnet-5-5", timestamp=N
     return record
 
 
-def summarized(post_tokens, pre_tokens=None, timestamp=None):
+def summarized(post_tokens, pre_tokens=None, timestamp=None, trigger="auto", uuid=None):
     record = {"type": "system", "subtype": "compact_boundary",
-              "compactMetadata": {"trigger": "auto", "postTokens": post_tokens}}
+              "compactMetadata": {"trigger": trigger, "postTokens": post_tokens}}
+    if uuid is not None:
+        record["uuid"] = uuid
     if pre_tokens is not None:
         record["compactMetadata"]["preTokens"] = pre_tokens
     if timestamp is not None:

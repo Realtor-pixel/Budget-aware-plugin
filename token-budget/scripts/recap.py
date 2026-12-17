@@ -59,7 +59,7 @@ def main():
     if not os.path.isdir(projects):
         print("No Claude Code transcripts found at %s." % projects)
         return
-    print(recap.report(recap.collect(home, projects, since), window))
+    print(recap.report(recap.collect(home, projects, since), window, args.all))
 
 
 main()
