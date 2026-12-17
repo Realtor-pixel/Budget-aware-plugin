@@ -7,7 +7,7 @@
   "plugins": [
     {
       "name": "token-budget",
-      "description": "Token budgets and receipts for agents",
+      "description": "Token budgets, receipts and savings recaps for agents",
       "source": "./token-budget"
     }
   ]

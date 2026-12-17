@@ -3,19 +3,30 @@ import json
 import os
 
 
-def user(text):
-    return {"type": "user", "message": {"role": "user", "content": text}}
+def user(text, timestamp=None):
+    record = {"type": "user", "message": {"role": "user", "content": text}}
+    if timestamp is not None:
+        record["timestamp"] = timestamp
+    return record
 
 
-def assistant(id, inp, create, read, out, model="claude-sonnet-5-5"):
-    return {"type": "assistant", "message": {"id": id, "model": model, "usage": {
+def assistant(id, inp, create, read, out, model="claude-sonnet-5-5", timestamp=None):
+    record = {"type": "assistant", "message": {"id": id, "model": model, "usage": {
         "input_tokens": inp, "cache_creation_input_tokens": create,
         "cache_read_input_tokens": read, "output_tokens": out}}}
+    if timestamp is not None:
+        record["timestamp"] = timestamp
+    return record
 
 
-def summarized(post_tokens):
-    return {"type": "system", "subtype": "compact_boundary",
-            "compactMetadata": {"trigger": "auto", "postTokens": post_tokens}}
+def summarized(post_tokens, pre_tokens=None, timestamp=None):
+    record = {"type": "system", "subtype": "compact_boundary",
+              "compactMetadata": {"trigger": "auto", "postTokens": post_tokens}}
+    if pre_tokens is not None:
+        record["compactMetadata"]["preTokens"] = pre_tokens
+    if timestamp is not None:
+        record["timestamp"] = timestamp
+    return record
 
 
 def write_transcript(path, records, tail=""):

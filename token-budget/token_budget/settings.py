@@ -25,16 +25,22 @@ def _tokens(value):
 
 def load(home: str) -> dict:
     """Valid saved values over the defaults. A broken file is ignored, never rewritten."""
+    cfg = read(home)
+    path = os.path.join(home, "settings.json")
+    if not os.path.exists(path):
+        os.makedirs(home, exist_ok=True)
+        with open(path, "w") as f:
+            json.dump(cfg, f, indent=2)
+    return cfg
+
+
+def read(home: str) -> dict:
+    """The same values as load(), without ever writing. A missing file means the defaults."""
     cfg = _defaults()
     path = os.path.join(home, "settings.json")
     try:
         with open(path) as f:
             saved = json.load(f)
-    except FileNotFoundError:
-        os.makedirs(home, exist_ok=True)
-        with open(path, "w") as f:
-            json.dump(cfg, f, indent=2)
-        return cfg
     except (OSError, ValueError):
         return cfg
     if not isinstance(saved, dict):

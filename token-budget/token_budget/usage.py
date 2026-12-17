@@ -19,15 +19,15 @@ class AgentUsage:
     prompt: str
 
 
-def _record(line):
+def record(line):
     try:
-        record = json.loads(line)
+        entry = json.loads(line)
     except ValueError:
         return {}
-    return record if isinstance(record, dict) else {}
+    return entry if isinstance(entry, dict) else {}
 
 
-def _step(record):
+def step(record):
     """The message of a real model step, or None."""
     message = record.get("message")
     if record.get("type") != "assistant" or not isinstance(message, dict):
@@ -45,15 +45,15 @@ def read_agent(path: str) -> AgentUsage:
     usages, model, prompt = {}, "", None
     with open(path, "rb") as f:
         for line in f:
-            record = _record(line)
-            if prompt is None and record.get("type") == "user":
-                content = (record.get("message") or {}).get("content")
+            entry = record(line)
+            if prompt is None and entry.get("type") == "user":
+                content = (entry.get("message") or {}).get("content")
                 prompt = content if isinstance(content, str) else ""
-            step = _step(record)
-            if step:
+            found = step(entry)
+            if found:
                 # A step is written several times; the last record is complete.
-                usages[step.get("id")] = step["usage"]
-                model = step.get("model") or model
+                usages[found.get("id")] = found["usage"]
+                model = found.get("model") or model
     return AgentUsage(
         steps=len(usages),
         total=sum(_sum(u, CONTEXT_KEYS + ("output_tokens",)) for u in usages.values()),
@@ -87,12 +87,12 @@ def context_size(main_transcript: str) -> Optional[int]:
             for line in reversed(lines):
                 if b'"usage"' not in line and b'"compact_boundary"' not in line:
                     continue
-                record = _record(line)
-                if record.get("subtype") == "compact_boundary":
-                    return (record.get("compactMetadata") or {}).get("postTokens")
-                step = _step(record)
-                if step:
-                    return _sum(step["usage"], CONTEXT_KEYS)
+                entry = record(line)
+                if entry.get("subtype") == "compact_boundary":
+                    return (entry.get("compactMetadata") or {}).get("postTokens")
+                found = step(entry)
+                if found:
+                    return _sum(found["usage"], CONTEXT_KEYS)
             if start == 0 or chunk >= LARGEST_CHUNK:
                 return None
             chunk *= 2

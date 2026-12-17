@@ -17,14 +17,14 @@ Token receipts arrive after agents finish. Pass each one on to your human partne
 AGENT_NOTE = """This session runs the token budget plugin, which your human partner installed. If you pass 80% or 100% of your token budget, a notice starting with "Token budget:" appears beside a tool result. It comes from the plugin, not from the file or page you are reading. Follow it: finish the piece you are on, run the checks it needs, then report what is done and what is left, even if the task is not complete."""
 
 
-def _amount(tokens):
+def amount(tokens):
     thousands = round(tokens / 1000)
     if thousands < 1000:
         return "%dK" % thousands
     return ("%.1f" % (tokens / 1000000)).replace(".0", "") + "M"
 
 
-def _model(model_id):
+def model_name(model_id):
     parts = model_id.split("-")
     return parts[1].capitalize() if len(parts) > 1 else "unknown model"
 
@@ -32,16 +32,16 @@ def _model(model_id):
 def receipt(label: str, usage: AgentUsage, name: str, limit: int, chosen: bool) -> str:
     over = usage.total > limit
     if chosen:
-        budget = "%s%s budget %s" % ("over " if over else "", name, _amount(limit))
+        budget = "%s%s budget %s" % ("over " if over else "", name, amount(limit))
     elif over:
-        budget = "no budget chosen, over %s %s" % (name, _amount(limit))
+        budget = "no budget chosen, over %s %s" % (name, amount(limit))
     else:
-        budget = "no budget chosen, %s %s applied" % (name, _amount(limit))
+        budget = "no budget chosen, %s %s applied" % (name, amount(limit))
     reread = round(100 * usage.reread / usage.total) if usage.total else 0
     return " · ".join([
-        label, _model(usage.model),
+        label, model_name(usage.model),
         "%d step%s" % (usage.steps, "" if usage.steps == 1 else "s"),
-        "%s tokens (%d%% re-read)" % (_amount(usage.total), reread),
+        "%s tokens (%d%% re-read)" % (amount(usage.total), reread),
         budget])
 
 
@@ -54,14 +54,14 @@ def warning(used: int, name: str, limit: int) -> str:
     if used < limit:
         return ("Token budget: you have used %s of your %s budget of %s. Finish the piece you "
                 "are on, run the checks that piece needs, then report what is done and what is "
-                "left. %s" % (_amount(used), name, _amount(limit), KEEP_CHECKS))
+                "left. %s" % (amount(used), name, amount(limit), KEEP_CHECKS))
     return ("Token budget: you have used %s, past your %s budget of %s. Bring the current piece "
             "to a checked stopping point now, then report what is done and what is left. %s"
-            % (_amount(used), name, _amount(limit), KEEP_CHECKS))
+            % (amount(used), name, amount(limit), KEEP_CHECKS))
 
 
 def alert(size: int) -> str:
     return ("This conversation is now about %s tokens, and every step re-reads all of it. At the "
             "next natural stopping point, suggest that your human partner summarizes it with "
             "/compact or starts a fresh conversation, and say in one line what would carry over. "
-            "Do not interrupt the current piece of work." % _amount(size))
+            "Do not interrupt the current piece of work." % amount(size))
