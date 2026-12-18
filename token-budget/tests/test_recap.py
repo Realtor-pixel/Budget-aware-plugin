@@ -309,6 +309,37 @@ class CollectTest(RecapTest):
         self.assertEqual((totals.saved, totals.saved_after_alert), (1100, 1100))
         self.assertNotIn("Other compactions", recap.report(totals, "x", widest=True))
 
+    def test_the_credit_does_not_depend_on_which_file_is_read_first(self):
+        history = [step("m1", 1000, A),
+                   summarized(200, pre_tokens=900, timestamp=C, trigger="manual", uuid="b1"),
+                   step("m2", 300, D)]
+        original = self.transcript("z.jsonl", history)
+        copy = self.transcript("a.jsonl", history + [step("m3", 400, E)])
+        self.marker("z", "conversation-1", epoch(B))
+        with mock.patch.object(recap, "_created",
+                               side_effect=lambda p: {original: 2.0, copy: 1.0}.get(p)):
+            totals = recap.collect(self.home, self.projects)
+        self.assertEqual((totals.compactions, totals.compactions_after_alert), (1, 1))
+        self.assertEqual((totals.saved, totals.saved_after_alert), (1100, 1100))
+
+    def test_a_copy_keeps_the_credit_when_its_original_is_older_than_the_window(self):
+        now = time.time()
+        history = [step("m1", 1000, iso(now - 9 * DAY)),
+                   summarized(200, pre_tokens=900, timestamp=iso(now - 8 * DAY),
+                              trigger="manual", uuid="b1"),
+                   step("m2", 300, iso(now - 8 * DAY + 60))]
+        self.transcript("z.jsonl", history, mtime=now - 8 * DAY + 60)
+        self.transcript("a.jsonl", history + [step("m3", 400, iso(now - 60))])
+        self.marker("z", "conversation-1", now - 8 * DAY - 60)
+        totals = recap.collect(self.home, self.projects, now - DAY)
+        self.assertEqual((totals.conversations, totals.compactions), (1, 0))
+        self.assertEqual((totals.saved, totals.saved_after_alert), (500, 500))
+
+    def test_an_agent_without_times_is_placed_by_its_file_time(self):
+        self.settings()
+        self.agent("a", [user("Budget: small"), assistant("x1", 0, 1000, 0, 0)])
+        self.assertEqual(recap.collect(self.home, self.projects, time.time() - DAY).agents, 1)
+
     def test_a_copied_compaction_without_an_id_is_counted_once(self):
         history = [step("m1", 1000, A), summarized(200, pre_tokens=900, timestamp=B),
                    step("m2", 300, C)]

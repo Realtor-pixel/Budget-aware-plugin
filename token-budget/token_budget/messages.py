@@ -21,8 +21,9 @@ def amount(tokens):
     thousands = round(tokens / 1000)
     if thousands < 1000:
         return "%dK" % thousands
-    if tokens < 10 ** 9:
-        return ("%.1f" % (tokens / 1000000)).replace(".0", "") + "M"
+    millions = "%.1f" % (tokens / 1000000)
+    if float(millions) < 1000:
+        return millions.replace(".0", "") + "M"
     return ("%.1f" % (tokens / 10 ** 9)).replace(".0", "") + "B"
 
 

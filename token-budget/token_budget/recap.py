@@ -77,6 +77,41 @@ def first_use(home: str) -> Optional[float]:
     return min(times) if times else None
 
 
+def _boundary(entry):
+    """A compaction's key, the size before it, its time, and whether the user ran it."""
+    details = entry.get("compactMetadata") or {}
+    pre = details.get("preTokens")
+    pre = pre if isinstance(pre, int) else None
+    stamp = _time(entry)
+    key = entry.get("uuid") or (None if stamp is None else (stamp, pre))
+    return key, pre, stamp, details.get("trigger") == "manual"
+
+
+def _follows_alert(by_user, stamp, previous, alerts) -> bool:
+    """An automatic compaction would have happened without the alert, so it never counts."""
+    return bool(by_user and stamp is not None and any(
+        alert <= stamp and (previous is None or alert > previous) for alert in alerts))
+
+
+def _credit(path: str, alerts: Sequence[float], counted: Set) -> None:
+    """Records the compactions these alerts earned, so a copy in any file can share them."""
+    previous = None
+    try:
+        with open(path, "rb") as f:
+            for line in f:
+                if b'"compact_boundary"' not in line:
+                    continue
+                entry = usage.record(line)
+                if entry.get("subtype") != "compact_boundary":
+                    continue
+                key, _, stamp, by_user = _boundary(entry)
+                if key is not None and _follows_alert(by_user, stamp, previous, alerts):
+                    counted.add(("credited", key))
+                previous = stamp if stamp is not None else previous
+    except OSError:
+        pass
+
+
 def read_conversation(path: str, since: Optional[float] = None, alerts: Sequence[float] = (),
                       counted: Optional[Set] = None) -> ConversationUsage:
     """One conversation's steps, spend and re-reading kept out of context.
@@ -95,12 +130,7 @@ def read_conversation(path: str, since: Optional[float] = None, alerts: Sequence
                     continue
                 entry = usage.record(line)
                 if entry.get("subtype") == "compact_boundary":
-                    details = entry.get("compactMetadata") or {}
-                    pre = details.get("preTokens")
-                    pre = pre if isinstance(pre, int) else None
-                    stamp = _time(entry)
-                    key = entry.get("uuid") or (None if stamp is None else (stamp, pre))
-                    order.append(("b", key, pre, stamp, details.get("trigger") == "manual"))
+                    order.append(("b",) + _boundary(entry))
                     continue
                 found = usage.step(entry)
                 if not found:
@@ -148,18 +178,11 @@ def read_conversation(path: str, since: Optional[float] = None, alerts: Sequence
         else:
             _, key, pre, stamp, by_user = event
             base = pre if pre is not None else last
-            if key is not None and ("seen", key) in counted:
-                # A copy has no alerts of its own, so it keeps the original's credit.
-                credited = ("credited", key) in counted
-            else:
-                # An automatic compaction would have happened without the alert.
-                credited = by_user and stamp is not None and any(
-                    alert <= stamp and (previous is None or alert > previous)
-                    for alert in alerts)
-                if key is not None:
-                    counted.add(("seen", key))
-                    if credited:
-                        counted.add(("credited", key))
+            # A copy has no alerts of its own, so it shares the credit its original earned.
+            credited = _follows_alert(by_user, stamp, previous, alerts) or (
+                key is not None and ("credited", key) in counted)
+            if credited and key is not None:
+                counted.add(("credited", key))
             previous = stamp if stamp is not None else previous
             if since is not None and (stamp is None or stamp < since):
                 continue
@@ -236,7 +259,7 @@ def _agents(projects: str, since: Optional[float]):
             fullest[name] = (found, path)
     for found, path in fullest.values():
         if since is not None:
-            ended = _last_step(path)
+            ended = _last_step(path) or _mtime(path)
             if ended is None or ended < since:
                 continue
         yield found
@@ -251,6 +274,11 @@ def collect(home: str, projects: str, since: Optional[float] = None) -> Totals:
     # Oldest first, so an original is counted before its copies.
     paths = glob.glob(os.path.join(glob.escape(projects), CONVERSATION_PATTERN))
     counted: Set = set()
+    # Credit first, from every conversation that was alerted, whatever the window or the order.
+    for session, stamps in alert_times.items():
+        for path in glob.glob(os.path.join(glob.escape(projects), "*",
+                                           glob.escape(session) + ".jsonl")):
+            _credit(path, stamps, counted)
     for path in sorted(paths, key=lambda p: (_created(p) or 0, p)):
         stamp = _mtime(path)
         if since is not None and (stamp is None or stamp < since):

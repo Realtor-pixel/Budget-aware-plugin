@@ -17,8 +17,8 @@ class MessagesTest(unittest.TestCase):
                         .endswith("· over small budget 500K"))
 
     def test_amounts_of_a_billion_or_more_are_in_billions(self):
-        self.assertEqual([amount(n) for n in (999000000, 1000000000, 3735300000)],
-                         ["999M", "1B", "3.7B"])
+        self.assertEqual([amount(n) for n in (999000000, 999960000, 1000000000, 3735300000)],
+                         ["999M", "1B", "1B", "3.7B"])
 
     def test_receipt_over_an_unchosen_budget_says_both(self):
         u = AgentUsage(18, 2500000, 0, "claude-opus-5-5", "")

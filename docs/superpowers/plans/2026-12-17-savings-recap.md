@@ -108,4 +108,5 @@ Found by checking 0.2.0 against a second Mac's records, then by an independent r
 - [x] **Step 3:** Credit the plugin only with a `/compact` the user ran after an alert; put other compactions on their own line.
 - [x] **Step 4:** Quote the skill description; no `--all` hint when `--all` was used; version `0.2.1`.
 - [x] **Step 5:** Review fixes: place agents by their last step, let copies reuse a compaction's credit, ignore blanked steps, match compactions without an id, write billions as `B`.
-- [x] **Step 6:** Run the full suite and compare the recap with a separate count of real records.
+- [x] **Step 6:** Second review fixes: work out credit before counting so it doesn't depend on reading order or the window; choose M or B after rounding; place an agent without timestamps by its file time.
+- [x] **Step 7:** Run the full suite and compare the recap with a separate count of real records.
