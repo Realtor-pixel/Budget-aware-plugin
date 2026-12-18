@@ -27,7 +27,7 @@ Ask Claude "how much did I save?" or run `/token-budget:savings-recap`. You get 
     Alerts: 7 across 7 conversations. Models: Sonnet 12 · Opus 7 · Haiku 4.
     The cost of writing each summary is not subtracted.
 
-Compaction shortens what every later step re-reads. The plugin gets credit only when you ran `/compact` after one of its alerts. Compactions Claude Code made on its own, or that you ran without an alert, are on their own line. Then the recap adds what was actually spent, in conversations and in agents, how many agents stayed under or went over their budget, the warnings and alerts sent, and which models ran. An agent that stops after a warning has no measurable counterfactual, so agents are reported as activity, not as savings.
+Compaction shortens what every later step re-reads. The plugin gets credit only when you ran `/compact` after one of its alerts, and that figure is an upper bound, because Claude Code would have compacted on its own later. Compactions Claude Code made on its own, or that you ran without an alert, are on their own line. Then the recap adds what was actually spent, in conversations and in agents, how many agents stayed under or went over their budget, the warnings and alerts sent, and which models ran. An agent that stops after a warning has no measurable counterfactual, so agents are reported as activity, not as savings.
 
 The default window is since the plugin was first used. Add `--days 7`, `--days 30` or `--all` to widen or narrow it; "this week" and "all time" in the request pick the flag for you.
 

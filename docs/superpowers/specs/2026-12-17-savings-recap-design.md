@@ -80,4 +80,15 @@ Checking 0.2.0 against a second Mac's records showed three problems.
 2. **Alerts disappeared.** After a compaction, the hook deleted the conversation's `said-conversation-N` marker so the alert could be given again. The recap needs that marker. The hook now renames it to `past-conversation-N-<time>`, which keeps its modification time. This is the only hook change; what the hook says, and when, is the same.
 3. **The headline claimed too much.** It added up every compaction, including automatic ones and ones from before the plugin was installed. The plugin is now credited only with a compaction the user ran (`trigger` is `manual`) after an alert given since the previous compaction. Everything else is on a separate line.
 
-Known limit: if a conversation is copied after a credited compaction, the copy's new steps go on the "Other compactions" line, so the plugin's saving can be understated but not overstated.
+An independent review of these corrections found four more, fixed in the same version.
+
+4. **Agents were placed in the window by their file's time.** A copied or touched file looks recent. Under `--days 7`, 35 of 92 agents had last run before the window. An agent is now in the window when its last step is.
+5. **A copy kept no credit.** A copy has no alert markers of its own, so steps it added after a credited compaction went on the other line. The credit is now remembered per compaction and reused by copies.
+6. **Blanked steps.** Claude Code can copy a step with every count in its usage set to zero. Such a record is ignored, so it can't hide the real step or be mistaken for a full saving.
+7. **Compactions without an id** are matched by their time and size, and amounts of a billion or more are written as `3.7B`.
+
+Known limits:
+
+- The credited saving is an upper bound. It assumes the conversation would have stayed at its size before the summary, but Claude Code would have compacted on its own later.
+- Whether the alert hook also runs for the `/compact` prompt itself is not verified. If it does, a `/compact` the user had already decided on could be credited.
+- A count of compactions covers the window; the tokens beside it can include savings from a compaction just before the window.

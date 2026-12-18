@@ -98,3 +98,14 @@ Rules:
 - [x] **Step 2:** Run `--all`. Expect about 241 conversations with steps, 316 agents, 172 compactions, about 2.3B re-read tokens. (44 of the 285 main transcript files hold no model step.)
 - [x] **Step 3:** If command-line Claude is signed in, ask it "how much did I save with the token budget plugin?" with the plugin loaded. Expected: the skill runs and the recap appears.
 - [x] **Step 4:** Copy the changes into the enabled `sam-local` marketplace clone so the skill loads after `/reload-plugins`.
+
+### Task 5: Corrections (0.2.1)
+
+Found by checking 0.2.0 against a second Mac's records, then by an independent review. Details are in the spec under "Corrections (0.2.1)". Each step was done tests first.
+
+- [x] **Step 1:** Count a copied step, compaction and agent once; read the oldest file first.
+- [x] **Step 2:** Hook: rename an alert marker to `past-conversation-N-<time>` instead of deleting it. Nothing the hook says changes.
+- [x] **Step 3:** Credit the plugin only with a `/compact` the user ran after an alert; put other compactions on their own line.
+- [x] **Step 4:** Quote the skill description; no `--all` hint when `--all` was used; version `0.2.1`.
+- [x] **Step 5:** Review fixes: place agents by their last step, let copies reuse a compaction's credit, ignore blanked steps, match compactions without an id, write billions as `B`.
+- [x] **Step 6:** Run the full suite and compare the recap with a separate count of real records.

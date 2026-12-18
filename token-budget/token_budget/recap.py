@@ -97,14 +97,18 @@ def read_conversation(path: str, since: Optional[float] = None, alerts: Sequence
                 if entry.get("subtype") == "compact_boundary":
                     details = entry.get("compactMetadata") or {}
                     pre = details.get("preTokens")
-                    order.append(("b", entry.get("uuid"), pre if isinstance(pre, int) else None,
-                                  _time(entry), details.get("trigger") == "manual"))
+                    pre = pre if isinstance(pre, int) else None
+                    stamp = _time(entry)
+                    key = entry.get("uuid") or (None if stamp is None else (stamp, pre))
+                    order.append(("b", key, pre, stamp, details.get("trigger") == "manual"))
                     continue
                 found = usage.step(entry)
                 if not found:
                     continue
                 usage_record = found["usage"]
                 context = _context(usage_record)
+                if not context:
+                    continue  # a copy can carry a step with its usage blanked
                 # A step is written several times; the last record is complete.
                 steps[found.get("id")] = (context,
                                           context + (usage_record.get("output_tokens") or 0),
@@ -144,9 +148,18 @@ def read_conversation(path: str, since: Optional[float] = None, alerts: Sequence
         else:
             _, key, pre, stamp, by_user = event
             base = pre if pre is not None else last
-            # An automatic compaction would have happened without the alert.
-            credited = by_user and stamp is not None and any(
-                alert <= stamp and (previous is None or alert > previous) for alert in alerts)
+            if key is not None and ("seen", key) in counted:
+                # A copy has no alerts of its own, so it keeps the original's credit.
+                credited = ("credited", key) in counted
+            else:
+                # An automatic compaction would have happened without the alert.
+                credited = by_user and stamp is not None and any(
+                    alert <= stamp and (previous is None or alert > previous)
+                    for alert in alerts)
+                if key is not None:
+                    counted.add(("seen", key))
+                    if credited:
+                        counted.add(("credited", key))
             previous = stamp if stamp is not None else previous
             if since is not None and (stamp is None or stamp < since):
                 continue
@@ -188,9 +201,26 @@ def _markers(home: str, since: Optional[float]):
     return alert_times, len(warned), len(set(warned)), len(alerted), len(set(alerted))
 
 
+def _last_step(path: str) -> Optional[float]:
+    """When the agent last ran. A copied file's own time says when it was copied."""
+    latest = None
+    try:
+        with open(path, "rb") as f:
+            for line in f:
+                if b'"usage"' not in line:
+                    continue
+                entry = usage.record(line)
+                stamp = _time(entry) if usage.step(entry) else None
+                if stamp is not None and (latest is None or stamp > latest):
+                    latest = stamp
+    except OSError:
+        pass
+    return latest
+
+
 def _agents(projects: str, since: Optional[float]):
     """Each agent once. Copying a conversation copies its agents, so keep the fullest record."""
-    fullest: Dict[str, usage.AgentUsage] = {}
+    fullest: Dict[str, Tuple[usage.AgentUsage, str]] = {}
     for path in glob.glob(os.path.join(glob.escape(projects), AGENT_PATTERN), recursive=True):
         if "/subagents/" not in path.replace(os.sep, "/"):
             continue
@@ -202,9 +232,14 @@ def _agents(projects: str, since: Optional[float]):
         except OSError:
             continue
         name = os.path.basename(path)
-        if name not in fullest or found.total > fullest[name].total:
-            fullest[name] = found
-    return fullest.values()
+        if name not in fullest or found.total > fullest[name][0].total:
+            fullest[name] = (found, path)
+    for found, path in fullest.values():
+        if since is not None:
+            ended = _last_step(path)
+            if ended is None or ended < since:
+                continue
+        yield found
 
 
 def collect(home: str, projects: str, since: Optional[float] = None) -> Totals:

@@ -28,8 +28,12 @@ def epoch(text):
     return datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
 
 
+def iso(moment):
+    return datetime.fromtimestamp(moment, timezone.utc).isoformat().replace("+00:00", "Z")
+
+
 def iso_now():
-    return datetime.fromtimestamp(time.time(), timezone.utc).isoformat().replace("+00:00", "Z")
+    return iso(time.time())
 
 
 def step(id, context, timestamp, out=1):
@@ -63,8 +67,8 @@ class RecapTest(unittest.TestCase):
         with open(os.path.join(self.home, "settings.json"), "w") as f:
             json.dump({"budgets": budgets or {"small": 10000, "medium": 20000, "large": 30000}}, f)
 
-    def marker(self, session, name, mtime):
-        path = os.path.join(self.home, "state", session, "said-" + name)
+    def marker(self, session, name, mtime, kind="said"):
+        path = os.path.join(self.home, "state", session, "%s-%s" % (kind, name))
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w"):
             pass
@@ -150,6 +154,13 @@ class SavingsTest(RecapTest):
         found = recap.read_conversation(path, alerts=[epoch(B)])
         self.assertEqual((found.compactions, found.saved), (2, 600 + 700))
         self.assertEqual((found.compactions_after_alert, found.saved_after_alert), (1, 600))
+
+    def test_a_copied_step_with_its_usage_blanked_is_not_a_step(self):
+        path = self.transcript("s.jsonl", [
+            step("m1", 1000, A), summarized(200, pre_tokens=900, timestamp=B),
+            assistant("m2", 0, 0, 0, 0, timestamp=C), step("m3", 300, D)])
+        found = recap.read_conversation(path)
+        self.assertEqual((found.steps, found.total, found.saved), (2, 1001 + 301, 600))
 
     def test_skips_broken_and_unreadable_records(self):
         path = self.transcript("s.jsonl", [step("m1", 1000, A), user("hi")],
@@ -275,6 +286,66 @@ class CollectTest(RecapTest):
                                side_effect=lambda p: {original: 1.0, copy: 2.0}.get(p)):
             totals = recap.collect(self.home, self.projects)
         self.assertEqual((totals.compactions_after_alert, totals.saved_after_alert), (1, 600))
+
+    def test_a_blanked_copy_read_first_does_not_hide_the_real_step(self):
+        blank = self.transcript("a.jsonl", [assistant("m1", 0, 0, 0, 0, timestamp=A)])
+        real = self.transcript("b.jsonl", [step("m1", 1000, A)])
+        with mock.patch.object(recap, "_created",
+                               side_effect=lambda p: {blank: 1.0, real: 2.0}.get(p)):
+            totals = recap.collect(self.home, self.projects)
+        self.assertEqual((totals.conversations, totals.conversation_tokens), (1, 1001))
+
+    def test_a_copy_that_continues_after_a_credited_compaction_keeps_the_credit(self):
+        history = [step("m1", 1000, A),
+                   summarized(200, pre_tokens=900, timestamp=C, trigger="manual", uuid="b1"),
+                   step("m2", 300, D)]
+        original = self.transcript("z.jsonl", history)
+        copy = self.transcript("a.jsonl", history + [step("m3", 400, E)])
+        self.marker("z", "conversation-1", epoch(B))
+        with mock.patch.object(recap, "_created",
+                               side_effect=lambda p: {original: 1.0, copy: 2.0}.get(p)):
+            totals = recap.collect(self.home, self.projects)
+        self.assertEqual((totals.compactions, totals.compactions_after_alert), (1, 1))
+        self.assertEqual((totals.saved, totals.saved_after_alert), (1100, 1100))
+        self.assertNotIn("Other compactions", recap.report(totals, "x", widest=True))
+
+    def test_a_copied_compaction_without_an_id_is_counted_once(self):
+        history = [step("m1", 1000, A), summarized(200, pre_tokens=900, timestamp=B),
+                   step("m2", 300, C)]
+        self.transcript("one.jsonl", history)
+        self.transcript("two.jsonl", history)
+        self.assertEqual(recap.collect(self.home, self.projects).compactions, 1)
+
+    def test_an_alert_given_again_after_a_compaction_is_a_second_alert(self):
+        path = os.path.join(self.projects, "proj", "s1.jsonl")
+        event = {"hook_event_name": "PostToolUse", "session_id": "s1", "transcript_path": path}
+        spoke = []
+        for size in (250000, 30000, 250000, 260000):
+            write_transcript(path, [step("m", size, iso_now())])
+            spoke.append(handle(event, self.home) is not None)
+        self.assertEqual(spoke, [True, False, True, False])
+        totals = recap.collect(self.home, self.projects)
+        self.assertEqual((totals.alerts, totals.alerted_conversations), (2, 1))
+
+    def test_alerts_kept_from_before_a_compaction_follow_the_window(self):
+        now = time.time()
+        self.marker("s1", "conversation-1-111", now - 100 * DAY, kind="past")
+        self.marker("s1", "conversation-1-222", now - 60, kind="past")
+        self.marker("s1", "conversation-1", now)
+        totals = recap.collect(self.home, self.projects, now - DAY)
+        self.assertEqual((totals.alerts, totals.alerted_conversations), (2, 1))
+        self.assertEqual(recap.collect(self.home, self.projects).alerts, 3)
+
+    def test_an_agent_is_placed_by_when_it_ran_not_by_its_file_time(self):
+        self.settings()
+        now = time.time()
+        self.agent("old", [user("Budget: small"),
+                           assistant("x1", 0, 100000, 0, 0, timestamp=iso(now - 20 * DAY))])
+        self.agent("new", [user("Budget: small"),
+                           assistant("y1", 0, 1000, 0, 0, timestamp=iso(now - 60))])
+        totals = recap.collect(self.home, self.projects, now - DAY)
+        self.assertEqual((totals.agents, totals.agent_tokens, totals.under_budget), (1, 1000, 1))
+        self.assertEqual(recap.collect(self.home, self.projects).agents, 2)
 
     def test_a_copied_agent_is_counted_once_at_its_fullest(self):
         self.settings()

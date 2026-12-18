@@ -21,7 +21,9 @@ def amount(tokens):
     thousands = round(tokens / 1000)
     if thousands < 1000:
         return "%dK" % thousands
-    return ("%.1f" % (tokens / 1000000)).replace(".0", "") + "M"
+    if tokens < 10 ** 9:
+        return ("%.1f" % (tokens / 1000000)).replace(".0", "") + "M"
+    return ("%.1f" % (tokens / 10 ** 9)).replace(".0", "") + "B"
 
 
 def model_name(model_id):
